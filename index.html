@@ -616,8 +616,8 @@ import {
   createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, signInAnonymously, sendEmailVerification, deleteUser
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
-  getFirestore, collection, collectionGroup, doc, getDoc, getDocs, setDoc, addDoc,
-  updateDoc, deleteDoc, onSnapshot, arrayUnion, serverTimestamp, increment,
+  getFirestore, collection, collectionGroup, doc, getDoc, getDocs, setDoc as _setDoc, addDoc as _addDoc,
+  updateDoc as _updateDoc, deleteDoc as _deleteDoc, onSnapshot, arrayUnion, serverTimestamp, increment,
   query, where, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getDocsFromCache, waitForPendingWrites
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
@@ -635,6 +635,11 @@ const auth = getAuth(fbApp);
 let db; try{ db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }catch(e){ db = getFirestore(fbApp); }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+// Sample League: every write is a no-op while the read-only sample is open
+const setDoc=(...a)=>S.sampleMode?sampleNoWrite():_setDoc(...a);
+const addDoc=(...a)=>S.sampleMode?sampleNoWrite():_addDoc(...a);
+const updateDoc=(...a)=>S.sampleMode?sampleNoWrite():_updateDoc(...a);
+const deleteDoc=(...a)=>S.sampleMode?sampleNoWrite():_deleteDoc(...a);
 
 const RESULTS = {
   '1B': { label: 'Single', hit: true }, '2B': { label: 'Double', hit: true },
@@ -1422,6 +1427,7 @@ function myTeamId(){ return S.profile ? S.profile.teamId : null; }
 function canEditTeam(){ if(S.passMode) return true; if(isManager() && isPickupSeason()) return true; return isAdmin() || (isManager() && myTeamId()===S.selectedTeamId); }
 
 const authHandler = async (u)=>{
+  if(S.sampleMode) return;   // the sample league ignores sign-in state
   cleanupTeamListeners(); S.verifyGate=null;
   if(!u){ stopAllListeners(); S.user=null; S.profile=null; S.passMode=null; renderShell(); loadPublicLeagues(); return; }
   if(u.isAnonymous){ await enterPassMode(u); return; }   // scorekeeper pass: no account, one game
@@ -1592,6 +1598,7 @@ function stopAllListeners(){
   (unsub.season||[]).forEach(f=>{ try{ f(); }catch(e){} }); unsub.season=[];
 }
 function startGlobalListeners(){
+  if(S.sampleMode) return;
   if(globalStarted) return; globalStarted=true;
   const onSnapshot=(...a)=>{ const u=_onSnap(...a); globalUnsub.push(u); return u; };
   onSnapshot(collection(db,'leagues'), snap=>{
@@ -1626,6 +1633,7 @@ function stopLeagueData(){
   ['games','players','schedule'].forEach(k=>{ feedBy[k]={}; });
 }
 function startLeagueData(){
+  if(S.sampleMode) return;
   if(!S.user || !S.profile || S.scopeV==null) return;
   const scoped=scopedMode(), lid=S.currentLeagueId, role=myRole();
   const key=scoped ? ('S|'+lid+'|'+role) : ('L|'+(isAdmin()?'a':''));
@@ -1773,6 +1781,7 @@ function switchLeague(leagueId){
 }
 function cleanupTeamListeners(){ unsub.team.forEach(fn=>fn()); unsub.team=[]; }
 function switchTeamListeners(){
+  if(S.sampleMode){ sampleSelectTeam(); return; }
   if(S.passMode) return;   // the pass loads its own game only
   cleanupTeamListeners();
   if(!S.selectedTeamId) return;
@@ -1786,6 +1795,7 @@ function switchSeasonListeners(){
   cleanupSeasonListeners(); rescopeTeams();
   currentPlayoff = null; rawPlayoff = null;
   if(!S.currentSeasonId) return;
+  if(S.sampleMode){ S.draft=null; return; }
   unsub.season.push(onSnapshot(doc(db,'draftStates',S.currentSeasonId), snap=>{ S.draft = snap.exists()?snap.data():null; renderShell(); }));
   unsub.season.push(onSnapshot(doc(db,'playoffs',S.currentSeasonId), snap=>{ rawPlayoff = snap.exists()?snap.data():null; currentPlayoff = (rawPlayoff && rawPlayoff.v===2) ? poDerive(rawPlayoff) : rawPlayoff; renderShell(); }));
   syncPoolTeam();
@@ -2723,7 +2733,7 @@ function renderShellInner(){
   who.innerHTML='';
   const abr=document.getElementById('appBrandRow');
   if(abr){ abr.innerHTML=''; const ab=appBrand(); if(ab.logoDataUrl||ab.appName){ abr.classList.remove('hidden'); if(ab.logoDataUrl) abr.appendChild(h('img',{src:ab.logoDataUrl,alt:ab.appName||''})); if(ab.appName) abr.appendChild(h('span',{class:'appName'},ab.appName)); } else abr.classList.add('hidden'); }
-  who.appendChild(h('button',{onclick:doLogout},'Sign out'));
+  who.appendChild(S.sampleMode?h('button',{onclick:exitSampleMode},'Exit sample'):h('button',{onclick:doLogout},'Sign out'));
 
   const teamPickRow = document.getElementById('teamPickRow');
   // Schedule and Hit zone have their own season chips on the page, so no header season drop-down there
@@ -2767,7 +2777,7 @@ function renderShellInner(){
     {id:'report', label:'Report'},
     {id:'chat', label:'League Chat'+(netOffline?' 📴':'')+(S.user&&S.activeTab!=='chat'&&annNewCount()?' \ud83d\udce3 '+annNewCount():'')}, {id:'rules', label:'League Rules'},
     {id:'qa', label:'Q&A'}, {id:'terms', label:'Terms'}
-  ].filter(Boolean);
+  ].filter(Boolean).filter(t=>!S.sampleMode || !['chat','rules'].includes(t.id));
   const rightDrawerTabs = [];
   if(isAdmin() || isManager()){ const m=seasonMethod(); if(m!=='pickup' && m!=='tournament') rightDrawerTabs.push({id:'eval', label:'Player Eval'+(m==='informal'?' (optional)':'')}); if(m==='draft') rightDrawerTabs.push({id:'draft', label:'Draft Board'}); if(m==='informal') rightDrawerTabs.push({id:'draft', label:'Pick Players'}); }
   if(isPickupSeason() && (S.activeTab==='record' || S.activeTab==='eval')) S.activeTab='roster';
@@ -2809,9 +2819,10 @@ function renderShellInner(){
   };
   { const nb=netBarEl(); if(nb) content.appendChild(nb); }
   { const bb=builderBackBar(); if(bb) content.appendChild(bb); }
-  { const wc=welcomeCard(); if(wc) content.appendChild(wc); }
-  { const rn=renewCard(); if(rn) content.appendChild(rn); }
-  { const ys=yourSeasonsCard(); if(ys) content.appendChild(ys); }
+  if(S.sampleMode) content.appendChild(sampleBanner());
+  if(!S.sampleMode){ const wc=welcomeCard(); if(wc) content.appendChild(wc); }
+  if(!S.sampleMode){ const rn=renewCard(); if(rn) content.appendChild(rn); }
+  if(!S.sampleMode){ const ys=yourSeasonsCard(); if(ys) content.appendChild(ys); }
   const accessLevel = TAB_ACCESS[S.activeTab];
   if(accessLevel){
     const ACCESS_CLASS = { Admin:'pill-warn', Manager:'pill-gold', Player:'pill-role', 'Super Admin':'pill-super' };
@@ -3061,6 +3072,10 @@ function renderAuth(wrap){
   panel.appendChild(card);
   panel.appendChild(h('div',{class:'authAlt',style:'border:1.5px solid var(--gold);background:rgba(201,154,58,.18);',onclick:()=>{ S.authMode='join'; S.authError=''; S.authMessage=''; renderShell(); }},[
     h('div',{},[h('strong',{},'New here? Join the league'), 'Register for the season and create your login \u2014 one form, 2 minutes.']),
+    h('span',{class:'arrow'},'\u2192')
+  ]));
+  panel.appendChild(h('div',{class:'authAlt',onclick:enterSampleMode},[
+    h('div',{},[h('strong',{},'\ud83d\udc40 See a sample league'), 'A full season with made-up teams \u2014 schedule, scorecards, stats, hit zone and reports, all filled in. No account needed.']),
     h('span',{class:'arrow'},'\u2192')
   ]));
   { const ad=geezerAdBox('landing'); if(ad){ ad.style.maxWidth=ad.classList.contains('adPair')?'520px':'400px'; ad.style.position='relative'; ad.style.zIndex='1'; panel.appendChild(ad); } }
@@ -5801,6 +5816,54 @@ function offlinePlayerSheet(existing, onDone){
     h('button',{class:'btn btn-outline',style:'flex:1;',onclick:close},'Cancel')]));
   document.body.appendChild(overlay); setTimeout(()=>nm.focus(),50);
 }
+/* ===== Player list import (Admin → Players → Season sign-ups): a spreadsheet of players becomes sign-ups, like “Add a player who isn’t online”; a Team column places them on rosters ===== */
+const PLAYER_IMPORT_COLS=['Name','Email','Phone','Age','Position','Team','Registration','Stats private'];
+function playerImportTeamName(x){ const t=(S.allTeams||[]).find(t=>t.id===(x.draftedByTeamId||x.pickTeamId)); return t?t.name:''; }
+function downloadPlayerTemplate(){
+  const cur=seasonSignups().filter(x=>!x.isTest).map(x=>[x.name||'',x.email||'',x.phone||'',x.age!=null?x.age:'',x.pos||'',playerImportTeamName(x),REG_STATUS[x.regStatus]||(x.noAccount?'Paper form on file':'Registered in app'),x.statsPrivate?'Yes':'No']);
+  const data=[PLAYER_IMPORT_COLS].concat(cur.length?cur:[['Bob Example','bob@example.com','412-555-0100',62,'SS',(S.teams[0]&&S.teams[0].name)||'','Paper form on file','No'],['Larry Example','','',58,'1B','','League waived it','No']]);
+  const wb=XLSX.utils.book_new(); const ws=XLSX.utils.aoa_to_sheet(data); ws['!cols']=[{wch:24},{wch:28},{wch:14},{wch:6},{wch:9},{wch:22},{wch:20},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,ws,'Players'); XLSX.writeFile(wb,(currentSeasonName()||'Season')+' Players.xlsx'); toast(cur.length?'Player list downloaded':'Template downloaded — fill it in and import it');
+}
+async function handlePlayerImportFile(file){
+  if(!file) return; const sn=currentSeason(); if(!sn){ toast('Pick or create a season first'); return; }
+  if(seasonMethod(sn)==='pickup'||seasonMethod(sn)==='tournament'){ toast('Player import is for formal and informal seasons'); return; }
+  try{
+    let wb; if(file.name.toLowerCase().endsWith('.csv')){ const text=await file.text(); wb=XLSX.read(text,{type:'string',raw:true}); } else { const buf=await file.arrayBuffer(); wb=XLSX.read(buf,{type:'array'}); }
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,blankrows:false}); if(rows.length<2){ toast('No player rows found in that file'); return; }
+    const header=rows[0].map(c=>c?String(c).trim().toLowerCase():'');
+    const col=(...keys)=>header.findIndex(c=>keys.some(k=>c.includes(k)));
+    const iName=col('name'), iEmail=col('email'), iPhone=col('phone','cell'), iAge=col('age'), iPos=col('pos'), iTeam=col('team'), iReg=col('regist','waiver'), iPriv=col('private');
+    if(iName<0){ toast('The first row needs a “Name” column'); return; }
+    const cell=(r,i)=>i>=0&&r[i]!=null?String(r[i]).trim():'';
+    const haveN=new Set(seasonSignups().map(x=>(x.name||'').toLowerCase().replace(/\s+/g,' '))), haveE=new Set(seasonSignups().map(x=>normEmail(x.email)).filter(Boolean));
+    const teams=S.teams.filter(t=>t.active!==false); const teamByName=new Map(teams.map(t=>[(t.name||'').toLowerCase().replace(/\s+/g,' '),t]));
+    const countOn={}; teams.forEach(t=>{ countOn[t.id]=(S.allPlayersForFeed||[]).filter(p=>p.teamId===t.id && p.seasonId===sn.id).length; });
+    let added=0, placed=0, skipped=0; const badTeams=new Set(), who=(S.profile&&S.profile.displayName)||'admin';
+    for(const r of rows.slice(1)){
+      const name=cell(r,iName).replace(/\s+/g,' '); if(!name) continue;
+      const email=normEmail(cell(r,iEmail))||null; const key=name.toLowerCase();
+      if(haveN.has(key)||(email&&haveE.has(email))){ skipped++; continue; }
+      const regTxt=cell(r,iReg).toLowerCase(); const regStatus=/waiv/.test(regTxt)?'waived':/ow/.test(regTxt)?'owed':'paper';
+      const ageV=parseInt(cell(r,iAge),10); const pos=cell(r,iPos).toUpperCase().replace(/^POSITION$/,''); const statsPrivate=/^(y|yes|true|1)/i.test(cell(r,iPriv));
+      const data={ name, age:isNaN(ageV)?null:ageV, pos, phone:cell(r,iPhone), email, noAccount:true, regStatus, statsPrivate, paid:false, leagueId:S.currentLeagueId||null, seasonId:sn.id, agreedTerms:false, drafted:false, createdAt:Date.now(), addedBy:who, addedByUid:S.user.uid, imported:true };
+      const ref=await addDoc(collection(db,'signups'),data); added++; haveN.add(key); if(email) haveE.add(email);
+      const tn=cell(r,iTeam).toLowerCase().replace(/\s+/g,' '); if(tn){ const t=teamByName.get(tn); if(!t){ badTeams.add(cell(r,iTeam)); continue; }
+        countOn[t.id]=(countOn[t.id]||0)+1;
+        await addDoc(collection(db,'teams',t.id,'players'),{name, number:null, position:pos, order:countOn[t.id], isSub:false, subTeamName:'', seasonId:sn.id, signupId:ref.id, statsPrivate, emailKey:ekey(email)||null, isTest:false});
+        await updateDoc(doc(db,'signups',ref.id),{drafted:true, draftedByTeamId:t.id, pickTeamId:t.id}); placed++; }
+    }
+    let msg='Imported '+added+' player'+(added===1?'':'s')+(placed?' · '+placed+' placed on teams':'')+(skipped?' · '+skipped+' already on the list, skipped':'');
+    if(badTeams.size) msg+=' · no team called '+[...badTeams].join(', ')+' (add it under Teams, then import those rows again)';
+    toast(msg); renderShell();
+  }catch(e){ console.error(e); toast('Could not read that file: '+friendlyErr(e)); }
+}
+function playerImportRow(){
+  const inp=h('input',{type:'file',accept:'.xlsx,.xls,.csv',class:'hidden'}); inp.addEventListener('change',e=>{ handlePlayerImportFile(e.target.files[0]); e.target.value=''; });
+  return h('div',{style:'margin:0 0 10px;padding:10px;border:1px dashed var(--line);border-radius:10px;'},[
+    h('div',{style:'display:flex;gap:8px;flex-wrap:wrap;'},[h('button',{class:'btn btn-outline btn-sm',onclick:downloadPlayerTemplate},'⬇ Player list template'),h('button',{class:'btn btn-primary btn-sm',onclick:()=>inp.click()},'⬆ Import players (Excel / CSV)'),inp]),
+    h('p',{style:'font-size:11.5px;color:var(--ink-soft);margin:6px 0 0;line-height:1.45;'},'Columns: Name (required), Email, Phone, Age, Position, Team, Registration (Paper form on file / League waived it / Still owed), Stats private. Each row becomes a sign-up like “Add a player who isn’t online”. A Team name that matches one of your teams puts him straight on that roster. Players already on the list are skipped, so importing again never doubles anyone.')]);
+}
 function signupWindowCard(){
   const season=S.seasons.find(x=>x.id===S.currentSeasonId); if(!season) return null;
   const league=S.leagues.find(l=>l.id===S.currentLeagueId);
@@ -5822,6 +5885,7 @@ function signupAdminView(root){
   const rows=seasonSignups();
   list.appendChild(h('h3',{},['Sign-ups', h('span',{style:'font-size:11px;color:var(--ink-soft);font-weight:600;'},rows.length+' \u00b7 '+rows.filter(x=>x.agreedTerms).length+' accepted terms \u00b7 '+rows.filter(x=>x.paid).length+' paid')]));
   if(seasonMethod(season)!=='pickup') list.appendChild(h('div',{style:'margin:0 0 10px;'},[h('button',{class:'btn btn-primary btn-sm',onclick:()=>offlinePlayerSheet(null)},'＋ Add a player who isn’t online'),h('span',{style:'font-size:11.5px;color:var(--ink-soft);margin-left:8px;'},'For someone who plays but won’t use the app.')]));
+  if(seasonMethod(season)!=='pickup' && seasonMethod(season)!=='tournament') list.appendChild(playerImportRow());
   { const others=S.signups.filter(x=>x.seasonId!==S.currentSeasonId && (!S.currentLeagueId||x.leagueId===S.currentLeagueId) && !x.isTest);
     const bySeason={}; others.forEach(x=>{ bySeason[x.seasonId]=(bySeason[x.seasonId]||0)+1; });
     Object.entries(bySeason).forEach(([sid,n])=>{ const sn=(S.seasons.find(z=>z.id===sid)||{}).name||'another season'; list.appendChild(h('div',{class:'alertBanner',onclick:()=>{ S.currentSeasonId=sid; switchSeasonListeners(); renderShell(); }},[h('span',{},'\u2139\ufe0f'), h('span',{style:'flex:1;'},n+' sign-up'+(n===1?' is':'s are')+' filed under '+sn+'.'), h('span',{style:'font-weight:800;color:var(--grass-1);'},'Show \u2192')])); });
@@ -8106,6 +8170,8 @@ let helpOpen=false, helpLog=[];
 // so ordinary questions ("enter the scorekeeper code", "Season Builder", "league license") still get answers
 const HELP_RESTRICTED = ['how was this app','how was the app','how is this app made','how was it made','how was it built','who made','who built','who created','who designed','who wrote','who coded','source code','programming language','programmed','developer','tech stack','architecture','database','firebase','firestore','server','backend','api','html','javascript','css','algorithm','encrypt','encryption','security rules','hack','hacking','bypass','password for','admin password','log in as','login as','proprietary','revenue','business plan','sponsor list','email list','phone list','all emails','everyone’s email','everyones email','someone else’s','other player’s email','claude','chatgpt','openai','anthropic','ai model','llm','prompt'];
 const HELP_KB = [
+  {k:'import players list excel csv spreadsheet bulk add sign-ups template team', q:'Can I import a list of players?', a:'Yes. Admin → Players → Season sign-ups → ⬇ Player list template, fill it in (Name is required; Email, Phone, Age, Position, Team, Registration and Stats private are optional), then ⬆ Import players. Each row becomes a sign-up like “Add a player who isn’t online”. If the Team column matches one of your teams, he goes straight onto that roster — handy when the teams were drafted on paper. Players already on the list are skipped. Works for formal and informal seasons; the template button also exports the current list.'},
+  {k:'sample league demo preview see example filled in marketing guest no account', q:'What is the Sample League?', a:'A built-in, read-only league for showing the app off: four made-up teams, ten players each, four games already scored, so Schedule, Roster, Lineup, Scorecard, Batting, Hit Zone, Record, Live Feed and every Report are filled in. Open it from “See a sample league” on the sign-in page, or send anyone the link with ?sample on the end (for example https://khoovercms-arch.github.io/SHSS-Scorecard/?sample). No account is needed, nothing in it is real, and nothing can be changed. Tap “Join or sign in” on the gold banner to leave it.'},
   {k:'advertiser contact list report export excel emails sponsor players consent super admin', q:'How do I give an advertiser a list of player emails?', a:'Super Admin → Users → Advertiser contact list (Excel). It lists League, Player name and Email for members who accepted the Terms and the data-use consent on their registration; players without an account, unapproved accounts, anyone who left and anyone without consent are left out. Only for an approved advertiser with a signed Sponsor Agreement.'},
   {k:'league email website contact league administrator super admin leagues table', q:'Where do I enter the league website or league email?', a:'Super Admin → Leagues → the league’s row: League contact has a League email and a Website box (optional). The League administrator column holds the admin’s name and sign-in email. Changes save when you leave the box.'},
   {k:'retire league remove league close league delete league reactivate super admin', q:'How do I remove a league?', a:'Super Admin → Leagues → Retire… on the league’s row. Retiring is reversible: the league leaves the sign-in page, its join code and ads stop, players and managers are locked out, and the league’s admins can still sign in for 30 days to a “League retired” page to download their data. A formal notice is posted to the league (Agreement §13.5) and, with email notices on, its admin is emailed. Tap Reactivate to undo. Once retired, Delete permanently… appears: a final backup is saved and downloaded, then everything under the league is deleted except the executed License and its notices. You type the league name to confirm.'},
@@ -8295,6 +8361,8 @@ function renderHelpWidget(){
 /* ===================== Q&A TAB ===================== */
 let qaOpenItem=null;
 const FAQ_DATA = [
+  {k:'import players list excel spreadsheet', q:'Can the admin import a player list?', a:'Yes — Admin → Players → Season sign-ups → Player list template / Import players (Excel or CSV). Name is required; add a Team column to place players straight onto teams. Anyone already on the list is skipped.'},
+  {k:'sample league demo example preview guest', q:'Can I see the app before joining?', a:'Yes. On the sign-in page tap “See a sample league”. It opens a made-up league with four teams and four games already played, so you can look at the schedule, scorecards, stats, hit zone and reports exactly as they appear for a real league. No account needed. Nothing in it is real and nothing can be changed; tap “Join or sign in” on the gold banner to come back.'},
   { category:'Getting started', items:[
     { q:'Where do I record a league’s contact email and website?', a:'Super Admin → Leagues. Each league row has a League administrator (name and the admin’s sign-in email) and a League contact (a general league email and the league website — both optional). Type in the box and tab out; it saves on its own.' },
     { q:'How is a league removed?', a:'Only the Super Admin can. Retire… locks members out (reversible, with a notice to the league admin and 30 days to download data); Delete permanently… then removes everything except a final backup and the License record.' },
@@ -11874,6 +11942,83 @@ async function handleBulkRosterFile(file){
 }
 
 renderShell();
+
+/* ===================== SAMPLE LEAGUE (marketing view) =====================
+   A fixed, read-only league built inside the app from a seeded generator: 4 teams, 10 players each,
+   4 completed games. Nothing is read from or written to the database. Open with ?sample or the
+   "See a sample league" link on the sign-in page. */
+const SAMPLE_LEAGUE_ID='sample-league', SAMPLE_SEASON_ID='sample-season';
+const SAMPLE_TEAMS=[['River Rats','Bob B.'],['Mill Street Mashers','Larry L.'],['Iron City Legends','Frank Z.'],['Hilltop Hackers','Gus M.']];
+const SAMPLE_NAMES=[
+  ['Bob B.','Larry L.','Frank Z.','Gus M.','Ray P.','Walt K.','Earl D.','Chuck T.','Vince R.','Dale W.'],
+  ['Hank O.','Lou G.','Marty S.','Phil A.','Ed C.','Sal V.','Norm H.','Rudy F.','Gene P.','Artie M.'],
+  ['Jim K.','Tony B.','Rich N.','Don E.','Mel J.','Stan R.','Carl W.','Bernie L.','Howie G.','Ike T.'],
+  ['Pete D.','Rocco M.','Duke H.','Len S.','Augie C.','Wally B.','Ron F.','Clyde P.','Vern A.','Sonny Z.']
+];
+const SAMPLE_POS=['P','C','1B','2B','SS','3B','LF','LCF','RCF','RF'];
+function sampleSaturdays(n){ const out=[]; const d=new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()-((d.getDay()+1)%7)); for(let i=n-1;i>=0;i--){ const x=new Date(d); x.setDate(d.getDate()-7*i); out.push(x.toISOString().slice(0,10)); } return out; }
+function sampleBuild(){
+  const rng=testRng('geezer-sample-league-2027'); const realRandom=Math.random; Math.random=rng;
+  try{
+    const lid=SAMPLE_LEAGUE_ID, sid=SAMPLE_SEASON_ID, now=Date.now();
+    const dates=sampleSaturdays(2);
+    const league={id:lid,name:'Sample League',shortName:'Sample League',region:'Sample',status:'active',isSample:true,createdAt:now};
+    const start=new Date(); start.setDate(start.getDate()-28); const end=new Date(); end.setDate(end.getDate()+70);
+    const season={id:sid,leagueId:lid,name:'Sample Season',year:new Date().getFullYear(),rosterMethod:'informal',mode:'real',startDate:start.toISOString().slice(0,10),endDate:end.toISOString().slice(0,10),rostersApprovedAt:now-30*86400000,rosterOrder:'alpha',maskDraftRank:true,createdAt:now-40*86400000};
+    const teams=SAMPLE_TEAMS.map(([name,mgr],i)=>({id:'sample-t'+(i+1),name,managerName:mgr,managerUserId:null,pendingManagerEmail:null,active:true,leagueId:lid,createdAt:now-40*86400000}));
+    const players={}, cards=[]; let su=0;
+    teams.forEach((t,ti)=>{ const names=SAMPLE_NAMES[ti].slice().sort((a,b)=>a.localeCompare(b));
+      players[t.id]=names.map((name,i)=>{ su++; const r=testRng('sample-pc'+name); const pick=a=>a[Math.floor(r()*a.length)]; const tags=[]; while(tags.length<1+Math.floor(r()*3)){ const g=pick(PC_ABOUT_CHIPS); if(!tags.includes(g)) tags.push(g); }
+        const signupId='sample-su-'+su;
+        cards.push({id:'sample-pc-'+su,leagueId:lid,emailKey:'',name,signupIds:[signupId],photo:'',nickname:r()<0.7?pick(TEST_NICKS):'',tags,about:r()<0.85?pick(TEST_ABOUT):'',show:true,updatedAt:now});
+        return {id:'sample-p'+su,teamId:t.id,name,number:String(2+Math.floor(r()*40)),position:SAMPLE_POS[i],order:i+1,isSub:false,subTeamName:'',seasonId:sid,signupId,statsPrivate:false}; }); });
+    const roster=(tid)=>players[tid].slice().sort((a,b)=>a.order-b.order).map((p,i)=>({id:p.id,name:p.name,number:p.number||'',position:p.position||'',order:i+1,isSub:false,subTeamName:''}));
+    const matchups=[[0,1,dates[0],'09:00','Field 1'],[2,3,dates[0],'10:30','Field 2'],[2,0,dates[1],'09:00','Field 1'],[1,3,dates[1],'10:30','Field 2']];
+    const sched={}, games={}; teams.forEach(t=>{ sched[t.id]=[]; games[t.id]=[]; });
+    { const nx=new Date(dates[1]+'T12:00:00'); nx.setDate(nx.getDate()+7); const nd=nx.toISOString().slice(0,10);   // two upcoming games so Lineup and Scorecard have something to pick
+      [[0,3,'09:00','Field 1'],[1,2,'10:30','Field 2']].forEach(([hi,ai,time,loc],k)=>{ const home=teams[hi], away=teams[ai]; const mid='sample-u'+(k+1);
+        sched[home.id].push({id:mid+'h',teamId:home.id,opponent:away.name,opponentTeamId:away.id,homeAway:'home',date:nd,time,location:loc,completed:false,seasonId:sid,matchupId:mid,linkedScheduleId:mid+'a'});
+        sched[away.id].push({id:mid+'a',teamId:away.id,opponent:home.name,opponentTeamId:home.id,homeAway:'away',date:nd,time,location:loc,completed:false,seasonId:sid,matchupId:mid,linkedScheduleId:mid+'h'}); }); }
+    matchups.forEach(([hi,ai,date,time,loc],k)=>{ const home=teams[hi], away=teams[ai]; const mid='sample-m'+(k+1);
+      const hs={id:mid+'h',teamId:home.id,opponent:away.name,opponentTeamId:away.id,homeAway:'home',date,time,location:loc,completed:true,seasonId:sid,matchupId:mid,linkedScheduleId:mid+'a'};
+      const as={id:mid+'a',teamId:away.id,opponent:home.name,opponentTeamId:home.id,homeAway:'away',date,time,location:loc,completed:true,seasonId:sid,matchupId:mid,linkedScheduleId:mid+'h'};
+      sched[home.id].push(hs); sched[away.id].push(as);
+      const H=roster(home.id), A=roster(away.id); let g=tsSimInnings(H,A,7,null,null); const tot=s=>Object.values(s).reduce((a,b)=>a+b,0); let inn=7; if(tot(g.score.home)===tot(g.score.away)){ g=tsSimInnings(H,A,8,null,null); inn=8; }
+      const played=new Date(date+'T'+time+':00'); const t0=played.getTime(); g.ab.forEach((ab,i)=>{ ab.ts=t0+i*45000; });
+      games[home.id].push({id:'sample-g'+(k+1),teamId:home.id,matchupId:mid,homeAway:'home',opponent:away.name,opponentTeamId:away.id,seasonId:sid,date,time,location:loc,home:{name:home.name,coach:home.managerName,players:H},away:{name:away.name,coach:away.managerName,players:A},atbats:g.ab,score:g.score,base:{},outs:3,inning:inn,half:'bottom',completed:true,completedAt:t0+inn*12*60000,inningsPlanned:7,manualScores:[],scorekeeperSide:'home',challenges:[],updatedAt:t0+inn*12*60000}); });
+    return {league,season,teams,players,sched,games,cards};
+  } finally { Math.random=realRandom; }
+}
+function sampleSelectTeam(){ const D=S.sampleData; if(!D) return; const t=S.selectedTeamId; S.players=(D.players[t]||[]).slice(); S.schedule=(D.sched[t]||[]).slice(); S.games=(D.games[t]||[]).slice(); }
+function enterSampleMode(){
+  if(S.sampleMode) return;
+  try{ stopAllListeners(); }catch(e){} cleanupTeamListeners(); cleanupSeasonListeners();
+  const D=sampleBuild(); S.sampleData=D; S.sampleMode=true; S.previewLanding=false; S.passMode=null; S.verifyGate=null;
+  S.user={uid:'sample-guest',email:'guest@sample.league',isAnonymous:false,emailVerified:true};
+  S.profile={email:'guest@sample.league',role:'viewer',leagueId:SAMPLE_LEAGUE_ID,teamId:null,displayName:'Guest viewer',agreedTerms:true};
+  S.scopeV=2; S.scopeCfg={v:2}; S.leagues=[D.league]; S.currentLeagueId=SAMPLE_LEAGUE_ID; S.allSeasons=[D.season]; S.seasons=[D.season]; S.currentSeasonId=SAMPLE_SEASON_ID; S.justCreatedSeasonId=null;
+  S.signups=[]; S.chat=[]; S.chatPending={}; S.announcements=[]; S.rulesAll=[]; S.draft=null; S.draftPool=[]; S.suggestions=[]; S.usersDirectory=[]; S.registrations=[]; S.passes=[]; S.departures=[]; S.playerCards=D.cards;
+  if(!S.publicAds||!S.publicAds.length){ try{ loadPublicLeagues().then(()=>{ if(S.sampleMode) renderShell(); }).catch(()=>{}); }catch(e){} }   // real sponsor ads show in the sample too (views aren't counted)
+  S.savedLineupSlugs=new Set(D.teams.map(t=>lineupSlug(t.name))); savedLineupLoad=Date.now();
+  feedBy.games={}; feedBy.players={}; feedBy.schedule={}; D.teams.forEach(t=>{ feedBy.games[t.id]=D.games[t.id]; feedBy.players[t.id]=D.players[t.id]; feedBy.schedule[t.id]=D.sched[t.id]; });
+  S.allGamesForFeed=Object.values(feedBy.games).flat(); S.allPlayersForFeed=Object.values(feedBy.players).flat(); S.allScheduleForFeed=Object.values(feedBy.schedule).flat();
+  S.allTeams=D.teams; S.selectedTeamId=null; S.activeGameId=null; S.drawerOpen=null; S.activeTab='schedule';
+  rescopeTeams(); S.selectedTeamId=D.teams[2].id; sampleSelectTeam(); S.activeGameId='sample-g3';   // open on the closest game so Scorecard and Batting are filled in
+  try{ if(!/[?&]sample\b/.test(location.search)) history.replaceState(null,'',location.pathname+'?sample'); }catch(e){}
+  renderShell(); window.scrollTo(0,0);
+}
+function exitSampleMode(){ try{ history.replaceState(null,'',location.pathname); }catch(e){} location.reload(); }
+function sampleBanner(){
+  return h('div',{style:'display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff6d6;border:2px solid var(--gold);border-radius:12px;padding:9px 12px;margin:0 0 12px;font-size:13px;line-height:1.4;'},[
+    h('span',{style:'font-weight:900;letter-spacing:.06em;background:var(--gold);color:#1e1a10;border-radius:8px;padding:3px 8px;font-size:11.5px;'},'SAMPLE LEAGUE'),
+    h('span',{style:'flex:1;min-width:200px;'},[h('b',{},'Made-up teams and players, four games played'),' — look around to see every page filled in. Nothing here is real and nothing can be changed.']),
+    h('button',{class:'btn btn-gold btn-sm',onclick:exitSampleMode},'Join or sign in →')
+  ]);
+}
+const sampleNoWrite=()=>{ try{ toast('This is the sample league — nothing here can be changed.'); }catch(e){} return Promise.resolve({id:'sample-blocked'}); };
+
+if(/[?&]sample\b/.test(location.search)) enterSampleMode();
+
 </script>
 <!-- SheetJS 0.20.3 from the SheetJS CDN (0.18.5 on cdnjs has known security issues when reading crafted files) -->
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
