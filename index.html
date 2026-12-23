@@ -581,6 +581,8 @@ tr.schedCaution td{background:#fff6dc !important;}
 .sampleTop{display:grid;grid-template-columns:1fr;gap:10px;margin:0 0 12px;}
 @media (min-width:760px){ .sampleTop{grid-template-columns:1fr 1.35fr;align-items:stretch;} }
 @media (min-width:900px){ .gbAbout{position:fixed;left:14px;bottom:14px;width:400px;margin:0 !important;z-index:5;} }
+@keyframes spin{to{transform:rotate(360deg)}}
+#sampleExitPill{position:fixed;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:650;background:var(--gold);color:#1e1a10;border:0;border-radius:999px;padding:10px 16px;font-size:13px;font-weight:900;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer;}
 </style>
 </head>
 <body>
@@ -2824,7 +2826,8 @@ function renderShellInner(){
   };
   { const nb=netBarEl(); if(nb) content.appendChild(nb); }
   { const bb=builderBackBar(); if(bb) content.appendChild(bb); }
-  if(S.sampleMode) content.appendChild(sampleBanner());
+  if(S.sampleMode){ content.appendChild(sampleBanner()); if(!document.getElementById('sampleExitPill')) document.body.appendChild(h('button',{id:'sampleExitPill',onclick:exitSampleMode,'aria-label':'Exit the sample league'},'✕ Exit sample')); }
+  else { const sp=document.getElementById('sampleExitPill'); if(sp) sp.remove(); }
   if(!S.sampleMode){ const wc=welcomeCard(); if(wc) content.appendChild(wc); }
   if(!S.sampleMode){ const rn=renewCard(); if(rn) content.appendChild(rn); }
   if(!S.sampleMode){ const ys=yourSeasonsCard(); if(ys) content.appendChild(ys); }
@@ -3095,7 +3098,8 @@ function renderAuth(wrap){
 function openOverviewVideo(){
   const overlay=h('div',{class:'modalOverlay modalOverlay-center',style:'background:rgba(0,0,0,.82);padding:12px;z-index:700;'});
   const box=h('div',{style:'position:relative;width:min(100%,420px);max-height:96vh;aspect-ratio:9/16;background:#000;border-radius:18px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);'});
-  const vid=h('video',{src:OVERVIEW_VIDEO_SRC,playsinline:'',autoplay:'',controls:'',preload:'auto',style:'width:100%;height:100%;object-fit:contain;display:block;background:#000;'});
+  const vid=h('video',{playsinline:'',controls:'',preload:'auto',style:'width:100%;height:100%;object-fit:contain;display:block;background:#000;'});
+  const spin=h('div',{style:'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#f3eedf;font-size:14px;z-index:1;pointer-events:none;'},[h('div',{style:'width:34px;height:34px;border:3px solid rgba(255,255,255,.25);border-top-color:#f6e6b8;border-radius:50%;animation:spin .9s linear infinite;'}),'Loading the video\u2026']);
   const close=h('button',{'aria-label':'Close',style:'position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;line-height:36px;cursor:pointer;z-index:2;',onclick:()=>{ try{vid.pause();}catch(e){} overlay.remove(); }},'\u00d7');
   const end=h('div',{style:'position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;background:linear-gradient(180deg,rgba(14,46,30,.86),rgba(14,46,30,.96));color:#f3eedf;text-align:center;z-index:3;'},[
     h('div',{style:'font-family:Fraunces,serif;font-weight:700;font-size:26px;color:#fff;line-height:1.15;'},'Pretty cool, right?'),
@@ -3106,10 +3110,16 @@ function openOverviewVideo(){
   ]);
   vid.addEventListener('ended',()=>{ end.style.display='flex'; });
   vid.addEventListener('error',()=>{ end.querySelector('div').textContent='The video couldn\u2019t load'; end.querySelectorAll('div')[1].textContent='You can still open the Sample League and look around.'; end.style.display='flex'; });
-  box.appendChild(vid); box.appendChild(close); box.appendChild(end); overlay.appendChild(box);
+  box.appendChild(vid); box.appendChild(spin); box.appendChild(close); box.appendChild(end); overlay.appendChild(box);
   overlay.addEventListener('click',e=>{ if(e.target===overlay){ try{vid.pause();}catch(err){} overlay.remove(); } });
   document.body.appendChild(overlay);
-  vid.play().catch(()=>{});
+  const fail=()=>{ spin.remove(); end.querySelector('div').textContent='The video couldn\u2019t load'; end.querySelectorAll('div')[1].textContent='Check your connection and try again later. You can still open the Sample League and look around.'; end.style.display='flex'; };
+  // Load the file ourselves and play it from memory: this works around service-worker and range-request quirks on iPhone.
+  fetch(OVERVIEW_VIDEO_SRC,{cache:'force-cache'}).then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.blob(); }).then(b=>{
+    if(!document.body.contains(overlay)) return;
+    const url=URL.createObjectURL(b); vid.src=url; vid.addEventListener('loadeddata',()=>spin.remove(),{once:true}); vid.addEventListener('error',fail,{once:true});
+    vid.play().catch(()=>{ spin.remove(); });
+  }).catch(()=>{ try{ vid.src=OVERVIEW_VIDEO_SRC; vid.addEventListener('loadeddata',()=>spin.remove(),{once:true}); vid.addEventListener('error',fail,{once:true}); vid.play().catch(()=>{}); }catch(e){ fail(); } });
 }
 function manageClockTicker(){
   if(clockTick) clearInterval(clockTick);
@@ -8201,7 +8211,7 @@ const HELP_RESTRICTED = ['how was this app','how was the app','how is this app m
 const HELP_KB = [
   {k:'import players list excel csv spreadsheet bulk add sign-ups template team', q:'Can I import a list of players?', a:'Yes. Admin → Players → Season sign-ups → ⬇ Player list template, fill it in (Name is required; Email, Phone, Age, Position, Team, Registration and Stats private are optional), then ⬆ Import players. Each row becomes a sign-up like “Add a player who isn’t online”. If the Team column matches one of your teams, he goes straight onto that roster — handy when the teams were drafted on paper. Players already on the list are skipped. Works for formal and informal seasons; the template button also exports the current list.'},
   {k:'video overview reel watch one minute tour 60 seconds', q:'Is there a video overview?', a:'Yes. On the sign-in page, “▶ See Geezer Ball Scorecard in 60 seconds” plays the one-minute video tour inside the app. When it ends, a button opens the Sample League so you can try it yourself.'},
-  {k:'sample league demo preview see example filled in marketing guest no account', q:'What is the Sample League?', a:'A built-in, read-only league for showing the app off: four made-up teams, ten players each, four games already scored, so Schedule, Roster, Lineup, Scorecard, Batting, Hit Zone, Record, Live Feed and every Report are filled in. Open it from “▶ See Geezer Ball Scorecard in 60 seconds” on the sign-in page (the video plays first, then “Open the Sample League”), or send anyone the link with ?sample on the end (for example https://khoovercms-arch.github.io/SHSS-Scorecard/?sample). No account is needed, nothing in it is real, and nothing can be changed. Tap “Join or sign in” on the gold banner to leave it.'},
+  {k:'sample league demo preview see example filled in marketing guest no account', q:'What is the Sample League?', a:'A built-in, read-only league for showing the app off: four made-up teams, ten players each, four games already scored, so Schedule, Roster, Lineup, Scorecard, Batting, Hit Zone, Record, Live Feed and every Report are filled in. Open it from “▶ See Geezer Ball Scorecard in 60 seconds” on the sign-in page (the video plays first, then “Open the Sample League”), or send anyone the link with ?sample on the end (for example https://khoovercms-arch.github.io/SHSS-Scorecard/?sample). No account is needed, nothing in it is real, and nothing can be changed. Tap the gold “✕ Exit sample” button (bottom-right on a phone, or on the yellow banner at the top) to leave it.'},
   {k:'advertiser contact list report export excel emails sponsor players consent super admin', q:'How do I give an advertiser a list of player emails?', a:'Super Admin → Users → Advertiser contact list (Excel). It lists League, Player name and Email for members who accepted the Terms and the data-use consent on their registration; players without an account, unapproved accounts, anyone who left and anyone without consent are left out. Only for an approved advertiser with a signed Sponsor Agreement.'},
   {k:'league email website contact league administrator super admin leagues table', q:'Where do I enter the league website or league email?', a:'Super Admin → Leagues → the league’s row: League contact has a League email and a Website box (optional). The League administrator column holds the admin’s name and sign-in email. Changes save when you leave the box.'},
   {k:'retire league remove league close league delete league reactivate super admin', q:'How do I remove a league?', a:'Super Admin → Leagues → Retire… on the league’s row. Retiring is reversible: the league leaves the sign-in page, its join code and ads stop, players and managers are locked out, and the league’s admins can still sign in for 30 days to a “League retired” page to download their data. A formal notice is posted to the league (Agreement §13.5) and, with email notices on, its admin is emailed. Tap Reactivate to undo. Once retired, Delete permanently… appears: a final backup is saved and downloaded, then everything under the league is deleted except the executed License and its notices. You type the league name to confirm.'},
@@ -8393,7 +8403,7 @@ let qaOpenItem=null;
 const FAQ_DATA = [
   {k:'import players list excel spreadsheet', q:'Can the admin import a player list?', a:'Yes — Admin → Players → Season sign-ups → Player list template / Import players (Excel or CSV). Name is required; add a Team column to place players straight onto teams. Anyone already on the list is skipped.'},
   {k:'video overview reel watch tour one minute 60 seconds', q:'Is there a video of the app?', a:'Yes. On the sign-in page tap “See Geezer Ball Scorecard in 60 seconds”. The one-minute tour plays right there: next game, lineups, scoring, live feed, chat, hit zone, stats and sponsors. When it ends, tap “Open the Sample League” to try it yourself, no account needed.'},
-  {k:'sample league demo example preview guest', q:'Can I see the app before joining?', a:'Yes. On the sign-in page tap “▶ See Geezer Ball Scorecard in 60 seconds”: a one-minute video plays, then “Open the Sample League” opens a made-up league with four teams and four games already played, so you can look at the schedule, scorecards, stats, hit zone and reports exactly as they appear for a real league. No account needed. Nothing in it is real and nothing can be changed; tap “Join or sign in” on the gold banner to come back.'},
+  {k:'sample league demo example preview guest', q:'Can I see the app before joining?', a:'Yes. On the sign-in page tap “▶ See Geezer Ball Scorecard in 60 seconds”: a one-minute video plays, then “Open the Sample League” opens a made-up league with four teams and four games already played, so you can look at the schedule, scorecards, stats, hit zone and reports exactly as they appear for a real league. No account needed. Nothing in it is real and nothing can be changed; tap the gold “✕ Exit sample” button at the bottom-right (or on the banner at the top) to come back.'},
   { category:'Getting started', items:[
     { q:'Where do I record a league’s contact email and website?', a:'Super Admin → Leagues. Each league row has a League administrator (name and the admin’s sign-in email) and a League contact (a general league email and the league website — both optional). Type in the box and tab out; it saves on its own.' },
     { q:'How is a league removed?', a:'Only the Super Admin can. Retire… locks members out (reversible, with a notice to the league admin and 30 days to download data); Delete permanently… then removes everything except a final backup and the License record.' },
@@ -12053,7 +12063,7 @@ function sampleBannerNotice(){
   return h('div',{style:'display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff6d6;border:2px solid var(--gold);border-radius:12px;padding:9px 12px;font-size:13px;line-height:1.4;'},[
     h('span',{style:'font-weight:900;letter-spacing:.06em;background:var(--gold);color:#1e1a10;border-radius:8px;padding:3px 8px;font-size:11.5px;'},'SAMPLE LEAGUE'),
     h('span',{style:'flex:1;min-width:200px;'},[h('b',{},'See what your league looks like in Geezer Ball Scorecard.'),' Schedule, scorecards, stats, hit zones, reports \u2014 all here, all free. Tap around.',h('div',{style:'font-size:11px;color:var(--ink-soft);margin-top:2px;'},'Sample league: made-up teams, four games played. Nothing here is real or can be changed.')]),
-    h('button',{class:'btn btn-gold btn-sm',onclick:exitSampleMode},'Join or sign in →')
+    h('button',{class:'btn btn-gold btn-sm',onclick:exitSampleMode},'✕ Exit sample · Join or sign in')
   ]);
 }
 const sampleNoWrite=()=>{ try{ toast('This is the sample league — nothing here can be changed.'); }catch(e){} return Promise.resolve({id:'sample-blocked'}); };
