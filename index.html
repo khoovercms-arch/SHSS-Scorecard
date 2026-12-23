@@ -3106,6 +3106,7 @@ function openOverviewVideo(){
     h('div',{style:'font-size:15px;max-width:300px;line-height:1.45;'},'Now try it yourself. Open a sample league with four games already played and tap around \u2014 nothing to sign up for.'),
     h('button',{style:'font-size:16px;padding:12px 22px;border-radius:12px;background:var(--gold);color:#1f2a1f;border:0;font-weight:700;cursor:pointer;',onclick:()=>{ overlay.remove(); enterSampleMode(); }},'Open the Sample League \u2192'),
     h('button',{style:'background:none;border:0;color:#f3eedf;text-decoration:underline;font-size:14px;cursor:pointer;',onclick:()=>{ end.style.display='none'; vid.currentTime=0; vid.play().catch(()=>{}); }},'Watch again'),
+    h('a',{href:OVERVIEW_VIDEO_FB,target:'_blank',rel:'noopener',style:'color:#f3eedf;text-decoration:underline;font-size:14px;'},'Watch it on Facebook instead'),
     h('button',{style:'background:none;border:0;color:#cfd8cf;font-size:13px;cursor:pointer;',onclick:()=>overlay.remove()},'Not now')
   ]);
   vid.addEventListener('ended',()=>{ end.style.display='flex'; });
@@ -11990,6 +11991,7 @@ renderShell();
    "See a sample league" link on the sign-in page. */
 const SAMPLE_LEAGUE_ID='sample-league', SAMPLE_SEASON_ID='sample-season';
 const OVERVIEW_VIDEO_SRC='Geezer_Ball_Reel.mp4'; // 60-second overview reel, hosted next to index.html
+const OVERVIEW_VIDEO_FB='https://www.facebook.com/share/r/1MjN7PETza/'; // same reel on the Geezer Ball Scorecard Facebook Page
 const SAMPLE_TEAMS=[['River Rats','Bob B.'],['Mill Street Mashers','Larry L.'],['Iron City Legends','Frank Z.'],['Hilltop Hackers','Gus M.']];
 const SAMPLE_NAMES=[
   ['Bob B.','Larry L.','Frank Z.','Gus M.','Ray P.','Walt K.','Earl D.','Chuck T.','Vince R.','Dale W.'],
