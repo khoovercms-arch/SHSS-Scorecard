@@ -3079,8 +3079,8 @@ function renderAuth(wrap){
     h('div',{},[h('strong',{},'New here? Join the league'), 'Register for the season and create your login \u2014 one form, 2 minutes.']),
     h('span',{class:'arrow'},'\u2192')
   ]));
-  panel.appendChild(h('div',{class:'authAlt',onclick:enterSampleMode},[
-    h('div',{},[h('strong',{},'\ud83d\udc40 See what your league looks like in Geezer Ball Scorecard'), 'Schedule, scorecards, stats, hit zones, reports \u2014 all here, all free. Tap around, no account needed.']),
+  panel.appendChild(h('div',{class:'authAlt',style:'border:1.5px solid rgba(255,255,255,.35);',onclick:openOverviewVideo},[
+    h('div',{},[h('strong',{},'\u25b6 See Geezer Ball Scorecard in 60 seconds'), 'Watch the quick tour, then try the Sample League yourself \u2014 no account needed.']),
     h('span',{class:'arrow'},'\u2192')
   ]));
   panel.appendChild(h('div',{class:'gbAbout',style:'text-align:left;margin:14px 2px 0;padding:18px 22px;border-radius:0;background:none;color:#f3eedf;font-size:13.5px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.6);'},[
@@ -3092,6 +3092,25 @@ function renderAuth(wrap){
   wrap.appendChild(h('div',{class:'authFoot'},'\u00a9 '+new Date().getFullYear()+' Geezer Ball Scorecard. All rights reserved.'));
 }
 
+function openOverviewVideo(){
+  const overlay=h('div',{class:'modalOverlay modalOverlay-center',style:'background:rgba(0,0,0,.82);padding:12px;z-index:700;'});
+  const box=h('div',{style:'position:relative;width:min(100%,420px);max-height:96vh;aspect-ratio:9/16;background:#000;border-radius:18px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);'});
+  const vid=h('video',{src:OVERVIEW_VIDEO_SRC,playsinline:'',autoplay:'',controls:'',preload:'auto',style:'width:100%;height:100%;object-fit:contain;display:block;background:#000;'});
+  const close=h('button',{'aria-label':'Close',style:'position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;line-height:36px;cursor:pointer;z-index:2;',onclick:()=>{ try{vid.pause();}catch(e){} overlay.remove(); }},'\u00d7');
+  const end=h('div',{style:'position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;background:linear-gradient(180deg,rgba(14,46,30,.86),rgba(14,46,30,.96));color:#f3eedf;text-align:center;z-index:3;'},[
+    h('div',{style:'font-family:Fraunces,serif;font-weight:700;font-size:26px;color:#fff;line-height:1.15;'},'Pretty cool, right?'),
+    h('div',{style:'font-size:15px;max-width:300px;line-height:1.45;'},'Now try it yourself. Open a sample league with four games already played and tap around \u2014 nothing to sign up for.'),
+    h('button',{style:'font-size:16px;padding:12px 22px;border-radius:12px;background:var(--gold);color:#1f2a1f;border:0;font-weight:700;cursor:pointer;',onclick:()=>{ overlay.remove(); enterSampleMode(); }},'Open the Sample League \u2192'),
+    h('button',{style:'background:none;border:0;color:#f3eedf;text-decoration:underline;font-size:14px;cursor:pointer;',onclick:()=>{ end.style.display='none'; vid.currentTime=0; vid.play().catch(()=>{}); }},'Watch again'),
+    h('button',{style:'background:none;border:0;color:#cfd8cf;font-size:13px;cursor:pointer;',onclick:()=>overlay.remove()},'Not now')
+  ]);
+  vid.addEventListener('ended',()=>{ end.style.display='flex'; });
+  vid.addEventListener('error',()=>{ end.querySelector('div').textContent='The video couldn\u2019t load'; end.querySelectorAll('div')[1].textContent='You can still open the Sample League and look around.'; end.style.display='flex'; });
+  box.appendChild(vid); box.appendChild(close); box.appendChild(end); overlay.appendChild(box);
+  overlay.addEventListener('click',e=>{ if(e.target===overlay){ try{vid.pause();}catch(err){} overlay.remove(); } });
+  document.body.appendChild(overlay);
+  vid.play().catch(()=>{});
+}
 function manageClockTicker(){
   if(clockTick) clearInterval(clockTick);
   const onBoard = S.activeTab==='draft';
@@ -8181,7 +8200,8 @@ let helpOpen=false, helpLog=[];
 const HELP_RESTRICTED = ['how was this app','how was the app','how is this app made','how was it made','how was it built','who made','who built','who created','who designed','who wrote','who coded','source code','programming language','programmed','developer','tech stack','architecture','database','firebase','firestore','server','backend','api','html','javascript','css','algorithm','encrypt','encryption','security rules','hack','hacking','bypass','password for','admin password','log in as','login as','proprietary','revenue','business plan','sponsor list','email list','phone list','all emails','everyone’s email','everyones email','someone else’s','other player’s email','claude','chatgpt','openai','anthropic','ai model','llm','prompt'];
 const HELP_KB = [
   {k:'import players list excel csv spreadsheet bulk add sign-ups template team', q:'Can I import a list of players?', a:'Yes. Admin → Players → Season sign-ups → ⬇ Player list template, fill it in (Name is required; Email, Phone, Age, Position, Team, Registration and Stats private are optional), then ⬆ Import players. Each row becomes a sign-up like “Add a player who isn’t online”. If the Team column matches one of your teams, he goes straight onto that roster — handy when the teams were drafted on paper. Players already on the list are skipped. Works for formal and informal seasons; the template button also exports the current list.'},
-  {k:'sample league demo preview see example filled in marketing guest no account', q:'What is the Sample League?', a:'A built-in, read-only league for showing the app off: four made-up teams, ten players each, four games already scored, so Schedule, Roster, Lineup, Scorecard, Batting, Hit Zone, Record, Live Feed and every Report are filled in. Open it from “See what your league looks like in Geezer Ball Scorecard” on the sign-in page, or send anyone the link with ?sample on the end (for example https://khoovercms-arch.github.io/SHSS-Scorecard/?sample). No account is needed, nothing in it is real, and nothing can be changed. Tap “Join or sign in” on the gold banner to leave it.'},
+  {k:'video overview reel watch one minute tour 60 seconds', q:'Is there a video overview?', a:'Yes. On the sign-in page, “▶ See Geezer Ball Scorecard in 60 seconds” plays the one-minute video tour inside the app. When it ends, a button opens the Sample League so you can try it yourself.'},
+  {k:'sample league demo preview see example filled in marketing guest no account', q:'What is the Sample League?', a:'A built-in, read-only league for showing the app off: four made-up teams, ten players each, four games already scored, so Schedule, Roster, Lineup, Scorecard, Batting, Hit Zone, Record, Live Feed and every Report are filled in. Open it from “▶ See Geezer Ball Scorecard in 60 seconds” on the sign-in page (the video plays first, then “Open the Sample League”), or send anyone the link with ?sample on the end (for example https://khoovercms-arch.github.io/SHSS-Scorecard/?sample). No account is needed, nothing in it is real, and nothing can be changed. Tap “Join or sign in” on the gold banner to leave it.'},
   {k:'advertiser contact list report export excel emails sponsor players consent super admin', q:'How do I give an advertiser a list of player emails?', a:'Super Admin → Users → Advertiser contact list (Excel). It lists League, Player name and Email for members who accepted the Terms and the data-use consent on their registration; players without an account, unapproved accounts, anyone who left and anyone without consent are left out. Only for an approved advertiser with a signed Sponsor Agreement.'},
   {k:'league email website contact league administrator super admin leagues table', q:'Where do I enter the league website or league email?', a:'Super Admin → Leagues → the league’s row: League contact has a League email and a Website box (optional). The League administrator column holds the admin’s name and sign-in email. Changes save when you leave the box.'},
   {k:'retire league remove league close league delete league reactivate super admin', q:'How do I remove a league?', a:'Super Admin → Leagues → Retire… on the league’s row. Retiring is reversible: the league leaves the sign-in page, its join code and ads stop, players and managers are locked out, and the league’s admins can still sign in for 30 days to a “League retired” page to download their data. A formal notice is posted to the league (Agreement §13.5) and, with email notices on, its admin is emailed. Tap Reactivate to undo. Once retired, Delete permanently… appears: a final backup is saved and downloaded, then everything under the league is deleted except the executed License and its notices. You type the league name to confirm.'},
@@ -8372,7 +8392,8 @@ function renderHelpWidget(){
 let qaOpenItem=null;
 const FAQ_DATA = [
   {k:'import players list excel spreadsheet', q:'Can the admin import a player list?', a:'Yes — Admin → Players → Season sign-ups → Player list template / Import players (Excel or CSV). Name is required; add a Team column to place players straight onto teams. Anyone already on the list is skipped.'},
-  {k:'sample league demo example preview guest', q:'Can I see the app before joining?', a:'Yes. On the sign-in page tap “See what your league looks like in Geezer Ball Scorecard”. It opens a made-up league with four teams and four games already played, so you can look at the schedule, scorecards, stats, hit zone and reports exactly as they appear for a real league. No account needed. Nothing in it is real and nothing can be changed; tap “Join or sign in” on the gold banner to come back.'},
+  {k:'video overview reel watch tour one minute 60 seconds', q:'Is there a video of the app?', a:'Yes. On the sign-in page tap “See Geezer Ball Scorecard in 60 seconds”. The one-minute tour plays right there: next game, lineups, scoring, live feed, chat, hit zone, stats and sponsors. When it ends, tap “Open the Sample League” to try it yourself, no account needed.'},
+  {k:'sample league demo example preview guest', q:'Can I see the app before joining?', a:'Yes. On the sign-in page tap “▶ See Geezer Ball Scorecard in 60 seconds”: a one-minute video plays, then “Open the Sample League” opens a made-up league with four teams and four games already played, so you can look at the schedule, scorecards, stats, hit zone and reports exactly as they appear for a real league. No account needed. Nothing in it is real and nothing can be changed; tap “Join or sign in” on the gold banner to come back.'},
   { category:'Getting started', items:[
     { q:'Where do I record a league’s contact email and website?', a:'Super Admin → Leagues. Each league row has a League administrator (name and the admin’s sign-in email) and a League contact (a general league email and the league website — both optional). Type in the box and tab out; it saves on its own.' },
     { q:'How is a league removed?', a:'Only the Super Admin can. Retire… locks members out (reversible, with a notice to the league admin and 30 days to download data); Delete permanently… then removes everything except a final backup and the License record.' },
@@ -11958,6 +11979,7 @@ renderShell();
    4 completed games. Nothing is read from or written to the database. Open with ?sample or the
    "See a sample league" link on the sign-in page. */
 const SAMPLE_LEAGUE_ID='sample-league', SAMPLE_SEASON_ID='sample-season';
+const OVERVIEW_VIDEO_SRC='Geezer_Ball_Reel.mp4'; // 60-second overview reel, hosted next to index.html
 const SAMPLE_TEAMS=[['River Rats','Bob B.'],['Mill Street Mashers','Larry L.'],['Iron City Legends','Frank Z.'],['Hilltop Hackers','Gus M.']];
 const SAMPLE_NAMES=[
   ['Bob B.','Larry L.','Frank Z.','Gus M.','Ray P.','Walt K.','Earl D.','Chuck T.','Vince R.','Dale W.'],
